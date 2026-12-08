@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: compile + smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pyyaml
+        run: python3 -m pip install --upgrade pyyaml
+
+      - name: Compile
+        run: python3 -m py_compile adkit.py
+
+      # The index lives in data/ and is built from ~440 MB of cloned sources,
+      # so CI exercises the paths that need no index: the ladder, the runbook
+      # writer, doctor, and the missing-index error.
+      - name: Smoke tests
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          adkit() { python3 adkit.py "$@"; }
+
+          adkit --help > /dev/null
+          adkit ad --help > /dev/null
+
+          out=$(adkit doctor)
+          grep -q '^python ' <<< "$out" || fail "doctor did not report a python version"
+          grep -q '^fzf ' <<< "$out" || fail "doctor did not report fzf"
+
+          out=$(adkit ad --have hash --next \
+                        --domain sevenkingdoms.local \
+                        --dc 192.168.56.10 \
+                        --host 192.168.56.50)
+          grep -q 'sevenkingdoms.local' <<< "$out" || fail "ladder did not substitute the domain"
+          grep -q -- '-dc-ip 192.168.56.10' <<< "$out" || fail "ladder did not substitute the DC"
+          grep -qi 'certipy' <<< "$out" || fail "ADCS transitions are missing from the ladder"
+
+          out=$(adkit session --have hash --domain sevenkingdoms.local \
+                              --dc 192.168.56.10 --dry-run)
+          grep -q 'needs ca_ip' <<< "$out" || fail "session no longer flags ADCS placeholders"
+
+          adkit ad --have hash --next --domain sevenkingdoms.local \
+                   --dc 192.168.56.10 --save --runbook /tmp/adkit-runbook.md > /dev/null
+          grep -q '^- \[ \]' /tmp/adkit-runbook.md || fail "runbook was not written"
+
+          if adkit stats > /dev/null 2> /tmp/adkit-err; then
+            fail "stats should refuse to run without an index"
+          fi
+          grep -q 'build' /tmp/adkit-err || fail "missing-index error no longer mentions build"

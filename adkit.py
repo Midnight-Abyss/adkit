@@ -1131,7 +1131,8 @@ def print_ladder(have: str, service: str | None = None, per_step: int = 2,
         raise SystemExit(
             f"no ladder for {have!r}; known: {', '.join(sorted(NEXT_STEPS))}"
         )
-    conn = connect()
+    # the fallback ladder templates need no index, so search it only if we have it
+    conn = connect() if DB.exists() else None
     dcs = split_targets(dc)
     hosts = split_targets(host)
     out = [f"you have: {have}", f"next steps for {key}:"]
@@ -1145,10 +1146,10 @@ def print_ladder(have: str, service: str | None = None, per_step: int = 2,
     for target, hint, recipes, example in chain:
         found = []
         for name in recipes:
-            row = conn.execute(
+            row = (conn.execute(
                 "SELECT * FROM entries WHERE source = 'wadcoms' AND name = ? COLLATE NOCASE",
                 (name,),
-            ).fetchone()
+            ).fetchone() if conn else None)
             if not row:
                 continue
             tech = next((t for t in techs_for(conn, row["id"]) if t["command"]), None)
