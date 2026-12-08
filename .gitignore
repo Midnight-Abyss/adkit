@@ -1,0 +1,5 @@
+sources/
+data/*.db
+data/*.json
+data/runbook.md
+__pycache__/
