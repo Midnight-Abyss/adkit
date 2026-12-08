@@ -1,6 +1,69 @@
 # adkit
 
-One offline command line for offensive reference material:
+**One offline command line for offensive AD and privilege-escalation reference
+material.** adkit clones seven upstream knowledge bases, flattens them into a
+single SQLite index, and walks a curated credential ladder from *no credentials*
+to domain admin — printing every command rewritten for the tools actually
+installed on your box.
+
+[![CI](https://github.com/Midnight-Abyss/ad-for-dummies/actions/workflows/ci.yml/badge.svg)](https://github.com/Midnight-Abyss/ad-for-dummies/actions/workflows/ci.yml)
+![python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab)
+![offline after build](https://img.shields.io/badge/network-offline%20after%20build-4c1)
+
+![adkit ad --have hash --next renders the ladder with your lab's domain, DC and host substituted](docs/ladder.png)
+
+## Quick start
+
+```bash
+git clone https://github.com/Midnight-Abyss/ad-for-dummies.git
+cd ad-for-dummies
+
+python3 -m pip install --user pyyaml     # only Python dependency
+python3 adkit.py build                   # clones the seven sources, builds the index
+
+python3 adkit.py ad --have no_creds --next          # where to start
+```
+
+That `build` takes ~15s on a decent link and produces a ~15 MB index; after it,
+everything works with no network. Then point it at your lab:
+
+```bash
+# you hold an NT hash; show what it unlocks, filled in for GOAD's first DC
+python3 adkit.py ad --have hash --next \
+    --domain sevenkingdoms.local --dc 192.168.56.10 --host 192.168.56.50
+
+python3 adkit.py search kerberoast      # full-text over all seven sources
+python3 adkit.py doctor                 # is the tooling on this host?
+```
+
+`fzf` ships in `bin/fzf` (Debian package, extracted locally — no root needed).
+`pick` falls back to `fzf` on `PATH` if that file is missing.
+
+Put it on your `PATH`:
+
+```bash
+chmod +x adkit.py && ln -s "$PWD/adkit.py" ~/.local/bin/adkit
+```
+
+![adkit search kerberoast --limit 2 shows HackTricks and The Hacker Recipes side by side](docs/search.png)
+
+## Why adkit
+
+- **One query instead of seven tabs.** GTFOBins, LOLBAS, WADComs, HackTricks,
+  PayloadsAllTheThings, InternalAllTheThings and The Hacker Recipes behind one
+  FTS5 index — `adkit search`, `adkit show`, `adkit export`.
+- **A ladder, not a list.** `ad --have X --next` answers "what does this
+  credential get me next?", with ADCS, shadow credentials, RBCD and PKINIT paths
+  WADComs does not cover.
+- **Commands that fit your box.** WADComs ships `python3 getTGT.py`; adkit prints
+  the `impacket-getTGT` wrapper you actually have, and labels Windows-only
+  binaries instead of pretending they will run.
+- **A runbook as you go.** `--save` writes a checkbox-per-transition report, and
+  `session` logs every command it executes.
+- **Read-only.** It queries a local database and, apart from `session`/`validate`,
+  runs nothing. No telemetry, no network after `build`.
+
+## Sources
 
 | source | covers | entries | snippets |
 | --- | --- | --- | --- |
@@ -14,24 +77,10 @@ One offline command line for offensive reference material:
 
 All seven are cloned into `sources/`, parsed, and flattened into a single SQLite
 database at `data/adkit.db` (2,239 entries / 13,947 techniques) with full-text
-search over names, descriptions and command lines. After `build` it works with
-no network. Build takes ~15s and produces a ~15 MB index.
+search over names, descriptions and command lines. `adkit stats` prints the
+totals and the pinned commit of each source:
 
-## Install
-
-```bash
-python3 -m pip install --user pyyaml     # only Python dependency
-python3 adkit.py build                   # clones sources and builds the index
-```
-
-`fzf` ships in `bin/fzf` (Debian package, extracted locally — no root needed).
-`pick` falls back to `fzf` on `PATH` if that file is missing.
-
-Optional:
-
-```bash
-chmod +x adkit.py && ln -s "$PWD/adkit.py" ~/.local/bin/adkit
-```
+![adkit stats prints per-source counts, pins and the most common technique kinds](docs/stats.png)
 
 ## Usage
 
@@ -295,8 +344,23 @@ labs, CTFs, your own VMs, or a signed engagement.
 
 ```
 ad-toolkit/
-├── adkit.py        # CLI, parsers, SQLite schema, ladder (stdlib + PyYAML)
-├── bin/fzf         # bundled fzf binary
-├── sources/        # shallow clones, gitignored
-└── data/adkit.db   # generated index, gitignored
+├── adkit.py                       # CLI, parsers, SQLite schema, ladder (stdlib + PyYAML)
+├── bin/fzf                        # bundled fzf binary
+├── docs/                          # README screenshots, captured from real runs
+├── .github/workflows/ci.yml       # py_compile + index-free smoke tests
+├── sources/                       # shallow clones, gitignored
+└── data/adkit.db                  # generated index, gitignored
+```
+
+## Tests
+
+CI runs on every push and pull request: `py_compile` over `adkit.py`, then the
+paths that need no index — `doctor`, the ladder with `--domain/--dc/--host`
+substitution, the `session --dry-run` plan, the runbook writer, and the
+missing-index error. The index itself is not built in CI because it needs
+~440 MB of cloned sources; `adkit stats` after a local `build` is the check for
+that side.
+
+```bash
+python3 -m py_compile adkit.py && python3 adkit.py ad --have hash --next
 ```
